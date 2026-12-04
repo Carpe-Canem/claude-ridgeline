@@ -242,6 +242,10 @@ async function readContext($: Weatherman, context: { tokens?: number; window: nu
   await moveDeck($, to)
 }
 
+// The scene is decoration: a hook of it that fails never stands in the way of
+// what it heard, which goes on to the rest as it came.
+const passOn = <E, R>(_: unknown, e: E, next: (e: E) => R): R => next(e)
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // While building: the line that would stop Desktop painting this look.
@@ -304,7 +308,7 @@ export const register: Register = on => {
     }
 
     return next(e)
-  })
+  }).catch(passOn)
 
   // A failed call rolls a dark cloud past; one the person stopped does not.
   on('classic.PostToolUseFailure', async ($, e, next) => {
@@ -314,7 +318,7 @@ export const register: Register = on => {
     }
 
     return next(e)
-  })
+  }).catch(passOn)
 
   // The engine's own measurement, after each turn of the main conversation.
   on('session.measure', async ($, e, next) => {
@@ -332,7 +336,7 @@ export const register: Register = on => {
     }
 
     return next(e)
-  })
+  }).catch(passOn)
 
   on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
     if (e.props.scene !== SCENE_NAME) {
