@@ -16,6 +16,16 @@ The backdrop alone, while Claude works. In the app the conversation sits over th
 
 Motion is dropped when the system asks for reduced motion.
 
+## What it runs
+
+Ridgeline is one hooks module, [hooks/register.tsx](hooks/register.tsx), loaded from [hooks/hooks.json](hooks/hooks.json). It runs no shell commands and no other programs.
+
+- At session start it sets the theme: colors, message styling and the backdrop.
+- It hears when a turn starts and ends, when a tool call finishes or fails, when the context is measured and when it is compacted. From a tool call it reads only the tool's name, to pick the kind of bird or star. From the context it reads only how full it is.
+- It draws the backdrop as an SVG built in the module.
+
+It never blocks or changes a tool call, a prompt or a message. It makes no network requests, reads and writes no files, and stores nothing: what it keeps (when the turn started, which flights are in the air, how full the context is) lives in memory for the session and is gone when the session ends. No personal data is collected or sent anywhere.
+
 ## Install
 
 At the prompt of a terminal session:
