@@ -1,0 +1,34 @@
+# Ridgeline
+
+A theme mod for Claude Code: a misty mountain dawn in light mode and a starlit indigo night in dark mode, drawn as an animated backdrop that follows the session.
+
+- **Mountain at work.** While Claude works, the sky stirs and small campfires light along the ridges.
+- **Tool calls.** Each sends birds across the sky by day and a shooting star by night, different for edits, shell commands and web requests. A failed call rolls a dark cloud past.
+- **Context as weather.** A cloud deck builds as the context nears compaction, and a compaction clears the sky.
+
+Motion is dropped when the system asks for reduced motion.
+
+## Install
+
+At the prompt of a terminal session:
+
+```
+/plugin install ridgeline --marketplace Carpe-Canem/claude-ridgeline
+```
+
+Answer `y` to add the marketplace, then pick a scope.
+
+From a shell:
+
+```
+claude plugin install ridgeline --marketplace Carpe-Canem/claude-ridgeline
+```
+
+In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `Carpe-Canem/claude-ridgeline`, then Add plugin.
+
+## Develop
+
+```
+claude plugin validate .
+claude plugin test .
+```

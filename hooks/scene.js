@@ -1,0 +1,553 @@
+// Ridgeline: three ridges under a wide sky, with mist that drifts between them.
+// Dawn in light mode, a starlit night in dark. Pure vector, built as a string.
+//
+// The scene is built again whenever the session's state changes, and a new
+// document starts its animations from zero. So every loop is given a negative
+// delay worked out from the clock: the mist carries on from where it was.
+
+const W = 1600
+const H = 1000
+
+// Seconds the working parts take to arrive, and to leave once the turn ends.
+export const ARRIVE_SECONDS = 3
+export const SETTLE_SECONDS = 6
+
+// How long a tool call's flight stays in the sky: birds cross slowly by day,
+// a shooting star is quick by night, and a failed call's cloud rolls past.
+export const FLIGHT_SECONDS = 11
+export const STAR_SECONDS = 2.6
+export const CLOUD_SECONDS = 16
+
+// Seconds the cloud deck takes to move to a new level as the context fills,
+// and how long the light lasts when a compaction clears the sky.
+export const WEATHER_SECONDS = 5
+export const CLEARING_SECONDS = 9
+
+// A small seeded generator, so the scene is the same every time it is built.
+function seeded(seed) {
+  let a = seed >>> 0
+
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function ridgePoints(seed, base, amp, step) {
+  const rnd = seeded(seed)
+  const p1 = rnd() * 6.283
+  const p2 = rnd() * 6.283
+  const p3 = rnd() * 6.283
+  const points = []
+
+  for (let x = 0; x <= W; x += step) {
+    const wave =
+      0.55 * Math.sin(x * 0.0042 + p1) + 0.3 * Math.sin(x * 0.011 + p2) + 0.15 * Math.sin(x * 0.027 + p3)
+
+    points.push([x, Math.round(base - amp * wave + (rnd() - 0.5) * amp * 0.14)])
+  }
+
+  return points
+}
+
+function ridgePath(points) {
+  return `M0 ${H}${points.map(([x, y]) => `L${x} ${y}`).join('')}L${W} ${H}Z`
+}
+
+function stars(seed, count, className) {
+  const rnd = seeded(seed)
+  let out = `<g class="${className}">`
+
+  for (let i = 0; i < count; i += 1) {
+    const x = Math.round(rnd() * W)
+    const y = Math.round(rnd() * rnd() * 640)
+    const r = (0.6 + rnd() * 1.1).toFixed(1)
+    const o = (0.45 + rnd() * 0.5).toFixed(2)
+
+    out += `<circle cx="${x}" cy="${y}" r="${r}" opacity="${o}"/>`
+  }
+
+  return `${out}</g>`
+}
+
+const FAR = ridgePoints(5, 700, 62, 40)
+const MID = ridgePoints(17, 790, 54, 32)
+const NEAR = ridgePoints(29, 880, 46, 32)
+
+// Campfires: small points of light scattered along the three ridgelines,
+// smaller on the far ridge. Picked once, so they are in the same places
+// every time the scene is built.
+function camps(points, seed, count, size) {
+  const rnd = seeded(seed)
+  const picked = []
+
+  for (let i = 0; i < count; i += 1) {
+    const [x, y] = points[1 + Math.floor(rnd() * (points.length - 2))]
+
+    picked.push({ x: x + Math.round((rnd() - 0.5) * 16), y: y - 1, size, beat: 1 + Math.floor(rnd() * 3) })
+  }
+
+  return picked
+}
+
+const CAMPS = [...camps(FAR, 41, 6, 1.6), ...camps(MID, 53, 7, 2.3), ...camps(NEAR, 67, 5, 3)]
+
+// One loop, picked up where the clock says it is.
+function loop(name, seconds, t, { alternate = true, offset = 0 } = {}) {
+  const cycle = alternate ? seconds * 2 : seconds
+  const at = ((t + offset) % cycle).toFixed(2)
+
+  return alternate
+    ? `animation: ${name} ${seconds}s ease-in-out -${at}s infinite alternate;`
+    : `animation: ${name} ${seconds}s linear -${at}s infinite;`
+}
+
+function style(t, work, sky, weather) {
+  return `
+:root {
+  --sky-top: #dbe3ee;
+  --sky-mid: #e9e9ee;
+  --sky-low: #f6e7da;
+  --far: #cdd6e3;
+  --mid: #bfcadb;
+  --near: #b1bed1;
+  --mist: #ffffff;
+  --mist-o: 0.6;
+  --wisp: #5d769e;
+  --wisp-o: 0.7;
+  --day: 1;
+  --bird: #2f3c54;
+  --deck: #56647e;
+  --break: #fff0cf;
+  --break-o: 0.9;
+  --cloud: #56637b;
+  --cloud-o: 0.42;
+  --glow: #ffdcae;
+  --glow-o: 0.85;
+  --fire-o: 0.9;
+  --smoke: #8d99ab;
+  --night: 0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sky-top: #090d17;
+    --sky-mid: #111829;
+    --sky-low: #1d2743;
+    --far: #1a2239;
+    --mid: #141b2d;
+    --near: #0e1321;
+    --mist: #9db1d8;
+    --mist-o: 0.13;
+    --wisp: #c3d1f0;
+    --wisp-o: 0.34;
+    --day: 0;
+    --bird: #9db1d8;
+    --deck: #5a6a92;
+    --break: #b8c8f5;
+    --break-o: 0.5;
+    --cloud: #03050a;
+    --cloud-o: 0.7;
+    --glow: #7f97cc;
+    --glow-o: 0.3;
+    --fire-o: 1;
+    --smoke: #6f7c96;
+    --night: 1;
+  }
+}
+.s1 { stop-color: var(--sky-top); }
+.s2 { stop-color: var(--sky-mid); }
+.s3 { stop-color: var(--sky-low); }
+.g1 { stop-color: var(--glow); stop-opacity: 1; }
+.g2 { stop-color: var(--glow); stop-opacity: 0; }
+.f1 { stop-color: var(--mist); stop-opacity: 1; }
+.f2 { stop-color: var(--mist); stop-opacity: 0; }
+.v1 { stop-color: var(--wisp); stop-opacity: 1; }
+.v2 { stop-color: var(--wisp); stop-opacity: 0; }
+.far { fill: var(--far); }
+.mid { fill: var(--mid); }
+.near { fill: var(--near); }
+.glow { opacity: var(--glow-o); }
+.mist { opacity: var(--mist-o); }
+.wisps { opacity: var(--wisp-o); }
+.night { opacity: var(--night); }
+.day { opacity: var(--day); }
+.b1 { stop-color: var(--bird); stop-opacity: 0.4; }
+.b2 { stop-color: var(--bird); stop-opacity: 0; }
+.c1 { stop-color: var(--cloud); stop-opacity: 1; }
+.c2 { stop-color: var(--cloud); stop-opacity: 0.85; }
+.c3 { stop-color: var(--cloud); stop-opacity: 0; }
+.bird { fill: none; stroke: var(--bird); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.cloud { opacity: var(--cloud-o); }
+.k1 { stop-color: var(--deck); stop-opacity: 1; }
+.k2 { stop-color: var(--deck); stop-opacity: 0.9; }
+.k3 { stop-color: var(--deck); stop-opacity: 0; }
+.r1 { stop-color: var(--break); stop-opacity: 1; }
+.r2 { stop-color: var(--break); stop-opacity: 0; }
+.break { opacity: var(--break-o); }
+.stars { fill: #e6ecff; }
+.moon { fill: #dfe7f8; }
+.fireglow { opacity: var(--fire-o); }
+.smoke { fill: var(--smoke); }
+@keyframes drift-a { from { transform: translateX(-110px); } to { transform: translateX(110px); } }
+@keyframes drift-b { from { transform: translateX(130px); } to { transform: translateX(-130px); } }
+@keyframes twinkle { from { opacity: 1; } to { opacity: 0.6; } }
+@keyframes breathe { from { opacity: 1; } to { opacity: 0.82; } }
+@keyframes gust { from { transform: translateX(-1800px); } to { transform: translateX(1800px); } }
+@keyframes ember { from { opacity: 1; } to { opacity: 0.55; } }
+@keyframes sway { from { transform: translateX(-150px); } to { transform: translateX(150px); } }
+@keyframes rise { from { transform: translateY(0px); opacity: 0.4; } to { transform: translateY(-90px); opacity: 0; } }
+@keyframes arrive { from { opacity: 0; } to { opacity: 1; } }
+@keyframes settle { from { opacity: 1; } to { opacity: 0; } }
+.m1 { ${loop('drift-a', 110, t)} }
+.m2 { ${loop('drift-b', 140, t)} }
+.m3 { ${loop('drift-a', 170, t)} }
+.t1 { ${loop('twinkle', 7, t)} }
+.t2 { ${loop('twinkle', 9, t)} }
+.t3 { ${loop('twinkle', 12, t)} }
+.breathe { ${loop('breathe', 24, t)} }
+.w1 { ${loop('gust', 22, t, { alternate: false })} }
+.w2 { ${loop('gust', 29, t, { alternate: false, offset: 9 })} }
+.w3 { ${loop('gust', 18, t, { alternate: false, offset: 5 })} }
+.w4 { ${loop('gust', 35, t, { alternate: false, offset: 17 })} }
+.e1 { ${loop('ember', 2.3, t)} }
+.e2 { ${loop('ember', 3.1, t, { offset: 1.2 })} }
+.e3 { ${loop('ember', 3.9, t, { offset: 2.5 })} }
+.a1 { ${loop('sway', 26, t)} }
+.a2 { ${loop('sway', 34, t, { offset: 11 })} }
+.a3 { ${loop('sway', 41, t, { offset: 23 })} }
+${work.css}
+${sky.css}
+${weather.css}
+`
+}
+
+// How the working parts are shown: arriving while a turn runs, leaving for a
+// few seconds after it ends, and otherwise not drawn at all.
+function workLayer(state, nowMs) {
+  if (state.changedAt === undefined) {
+    return { isDrawn: false, css: '', opacity: '0' }
+  }
+  const elapsed = Math.max(0, (nowMs - state.changedAt) / 1000)
+
+  if (state.working) {
+    const at = Math.min(elapsed, ARRIVE_SECONDS).toFixed(2)
+
+    return {
+      isDrawn: true,
+      css: `.work { animation: arrive ${ARRIVE_SECONDS}s ease-out -${at}s both; }`,
+      opacity: '1',
+    }
+  }
+
+  if (elapsed >= SETTLE_SECONDS) {
+    return { isDrawn: false, css: '', opacity: '0' }
+  }
+
+  return {
+    isDrawn: true,
+    css: `.work { animation: settle ${SETTLE_SECONDS}s ease-in -${elapsed.toFixed(2)}s both; }`,
+    opacity: '0',
+  }
+}
+
+// The working parts are drawn large and soft: the app lays frosted panels over
+// the scene, and only something sky-wide still reads through them.
+function aurora(opacity) {
+  return (
+    `<g class="night"><g class="work" opacity="${opacity}">` +
+    '<ellipse class="a1" cx="480" cy="330" rx="760" ry="110" fill="url(#aur1)" transform="rotate(-6 480 330)"/>' +
+    '<ellipse class="a2" cx="960" cy="250" rx="820" ry="95" fill="url(#aur2)" transform="rotate(4 960 250)"/>' +
+    '<ellipse class="a3" cx="1220" cy="430" rx="640" ry="85" fill="url(#aur3)" transform="rotate(-3 1220 430)"/>' +
+    '</g></g>'
+  )
+}
+
+// By day the dawn itself swells while Claude works: warm light across the sky.
+function sunrise(opacity) {
+  return (
+    `<g class="day"><g class="work" opacity="${opacity}">` +
+    '<ellipse class="breathe" cx="1060" cy="620" rx="1150" ry="640" fill="url(#sun)"/>' +
+    '</g></g>'
+  )
+}
+
+function campfire(opacity) {
+  return (
+    `<g class="work" opacity="${opacity}"><g class="fireglow">` +
+    CAMPS.map(
+      ({ x, y, size, beat }) =>
+        `<g class="e${beat}"><circle cx="${x}" cy="${y}" r="${(size * 5).toFixed(1)}" fill="url(#fire)"/>` +
+        `<circle cx="${x}" cy="${y}" r="${size.toFixed(1)}" fill="#ffd9a0"/></g>`,
+    ).join('') +
+    '</g></g>'
+  )
+}
+
+// Wind: broad bands crossing the whole scene. Each rests in view, for a
+// surface that draws the scene still.
+function wisps(opacity) {
+  return (
+    `<g class="wisps"><g class="work" opacity="${opacity}">` +
+    '<ellipse class="w1" cx="500" cy="300" rx="420" ry="7" fill="url(#gust)"/>' +
+    '<ellipse class="w2" cx="1100" cy="480" rx="360" ry="9" fill="url(#gust)"/>' +
+    '<ellipse class="w3" cx="800" cy="650" rx="460" ry="6" fill="url(#gust)"/>' +
+    '<ellipse class="w4" cx="300" cy="820" rx="400" ry="10" fill="url(#gust)"/>' +
+    '</g></g>'
+  )
+}
+
+// What each kind of tool call sends across the sky. A star's path is where its
+// head starts and ends; a flock is a list of birds as x, y and size.
+const KINDS = {
+  edit: {
+    color: '#ffd27a',
+    star: [260, 110, 1010, 470],
+    bird: { from: [-320, 340], to: [1920, 270], flock: [[0, 0, 1.3]] },
+  },
+  shell: {
+    color: '#cfe0ff',
+    star: [1380, 70, 640, 420],
+    bird: {
+      from: [1920, 220],
+      to: [-320, 260],
+      flock: [[0, 0, 0.9], [50, -24, 0.8], [50, 24, 0.8], [100, -48, 0.75], [100, 48, 0.75]],
+    },
+  },
+  web: {
+    color: '#7ef0d0',
+    star: [620, 50, 1320, 330],
+    bird: { from: [-320, 170], to: [1920, 110], flock: [[0, 0, 0.75], [-60, 10, 0.7], [-120, 20, 0.65]] },
+  },
+  other: {
+    color: '#ffffff',
+    star: [1120, 150, 560, 440],
+    bird: { from: [1920, 430], to: [-320, 400], flock: [[0, 0, 0.95], [56, 18, 0.8]] },
+  },
+}
+
+// A steady small shift for one flight, so two of a kind do not retrace a path.
+function jitter(at, span) {
+  const rnd = seeded(Math.floor(at) % 2147483647)
+
+  return Math.round((rnd() - 0.5) * span)
+}
+
+function once(name, seconds, elapsed, easing) {
+  return `animation: ${name} ${seconds}s ${easing} -${elapsed.toFixed(2)}s both;`
+}
+
+// The flights in the air now, and the cloud of a failed call. Each is drawn
+// with no opacity of its own, so a surface that holds the scene still shows a
+// clear sky and not a bird stopped in the middle of it.
+function skyLayer(state, nowMs) {
+  let css = ''
+  let defs = ''
+  let body = ''
+  const kinds = new Set()
+
+  ;(state.flights ?? []).forEach((flight, i) => {
+    const kind = KINDS[flight.kind]
+    const elapsed = (nowMs - flight.at) / 1000
+
+    if (kind === undefined || elapsed < 0 || elapsed >= FLIGHT_SECONDS) {
+      return
+    }
+    kinds.add(flight.kind)
+    const dx = jitter(flight.at, 240)
+    const dy = jitter(flight.at + 7, 90)
+
+    css += `.d${i} { ${once(`bird-${flight.kind}`, FLIGHT_SECONDS, elapsed, 'linear')} }\n`
+    body +=
+      `<g class="day"><g transform="translate(${dx} ${dy})"><g class="d${i}" opacity="0">` +
+      kind.bird.flock
+        .map(
+          ([x, y, size]) =>
+            `<g transform="translate(${x} ${y}) scale(${size})"><path class="bird flap" d="M-28 2Q-15 -15 0 0Q15 -15 28 2"/></g>`,
+        )
+        .join('') +
+      '</g></g></g>'
+
+    if (elapsed < STAR_SECONDS) {
+      const [x1, y1, x2, y2] = kind.star
+      const angle = Math.round((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI)
+
+      css += `.n${i} { ${once(`star-${flight.kind}`, STAR_SECONDS, elapsed, 'ease-in')} }\n`
+      body +=
+        `<g class="night"><g transform="translate(${dx} ${dy})"><g class="n${i}" opacity="0"><g transform="rotate(${angle})">` +
+        `<path d="M0 0L-300 -2.2L-300 2.2Z" fill="url(#tail-${flight.kind})"/>` +
+        `<circle r="11" fill="url(#halo-${flight.kind})"/><circle r="2.6" fill="#ffffff"/>` +
+        '</g></g></g></g>'
+    }
+  })
+
+  for (const name of kinds) {
+    const { color, star, bird } = KINDS[name]
+
+    css +=
+      `@keyframes bird-${name} { 0% { transform: translate(${bird.from[0]}px, ${bird.from[1]}px); opacity: 0; } 6% { opacity: 1; } 94% { opacity: 1; } 100% { transform: translate(${bird.to[0]}px, ${bird.to[1]}px); opacity: 0; } }\n` +
+      `@keyframes star-${name} { 0% { transform: translate(${star[0]}px, ${star[1]}px); opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { transform: translate(${star[2]}px, ${star[3]}px); opacity: 0; } }\n`
+    defs +=
+      `<linearGradient id="tail-${name}" x1="1" y1="0" x2="0" y2="0">` +
+      `<stop offset="0" stop-color="${color}" stop-opacity="1"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>` +
+      '</linearGradient>' +
+      `<radialGradient id="halo-${name}" cx="0.5" cy="0.5" r="0.5">` +
+      `<stop offset="0" stop-color="${color}" stop-opacity="0.8"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>` +
+      '</radialGradient>'
+  }
+
+  if (kinds.size > 0) {
+    css += '@keyframes flap { from { transform: scaleY(1); } to { transform: scaleY(0.5); } }\n.flap { animation: flap 0.55s ease-in-out infinite alternate; }\n'
+  }
+
+  const cloudFor = state.cloudAt === undefined ? -1 : (nowMs - state.cloudAt) / 1000
+
+  if (cloudFor >= 0 && cloudFor < CLOUD_SECONDS) {
+    css +=
+      '@keyframes cloud { 0% { transform: translate(-620px, 300px); opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { transform: translate(2220px, 330px); opacity: 0; } }\n' +
+      `.roll { ${once('cloud', CLOUD_SECONDS, cloudFor, 'linear')} }\n`
+    defs +=
+      '<radialGradient id="cloud" cx="0.5" cy="0.5" r="0.5"><stop class="c1" offset="0"/><stop class="c2" offset="0.55"/><stop class="c3" offset="1"/></radialGradient>'
+    body +=
+      '<g class="cloud"><g class="roll" opacity="0">' +
+      '<ellipse cx="-170" cy="20" rx="190" ry="70" fill="url(#cloud)"/>' +
+      '<ellipse cx="-30" cy="-25" rx="200" ry="90" fill="url(#cloud)"/>' +
+      '<ellipse cx="150" cy="-5" rx="190" ry="80" fill="url(#cloud)"/>' +
+      '<ellipse cx="280" cy="30" rx="160" ry="60" fill="url(#cloud)"/>' +
+      '<ellipse cx="40" cy="45" rx="300" ry="62" fill="url(#cloud)"/>' +
+      '</g></g>'
+  }
+
+  return { css, defs, body }
+}
+
+// How the cloud deck looks at a level from 0 (clear) to 1 (the context is
+// nearly full): thicker, and hanging lower over the ridges.
+export function deckLook(level) {
+  const at = Math.min(1, Math.max(0, level))
+
+  return { opacity: at <= 0 ? 0 : 0.35 + 0.6 * at, y: Math.round(-320 * (1 - at)) }
+}
+
+// Context as weather: a deck of cloud across the top of the sky that builds as
+// the context fills, moving from one level to the next, and a spell of light
+// when a compaction clears it. Sky-wide, so it reads through frosted panels.
+function weatherLayer(state, nowMs) {
+  let css = ''
+  let defs = ''
+  let body = ''
+  const clearedFor = state.clearedAt === undefined ? -1 : (nowMs - state.clearedAt) / 1000
+
+  if (clearedFor >= 0 && clearedFor < CLEARING_SECONDS) {
+    css +=
+      '@keyframes clearing { 0% { opacity: 0; } 30% { opacity: 1; } 100% { opacity: 0; } }\n' +
+      `.clearing { ${once('clearing', CLEARING_SECONDS, clearedFor, 'ease-in-out')} }\n`
+    defs +=
+      '<radialGradient id="break" cx="0.5" cy="0.5" r="0.5"><stop class="r1" offset="0"/><stop class="r2" offset="1"/></radialGradient>'
+    body +=
+      '<g class="break"><ellipse class="clearing" opacity="0" cx="800" cy="120" rx="1050" ry="480" fill="url(#break)"/></g>'
+  }
+  const change = state.weather
+
+  if (change !== undefined) {
+    const elapsed = Math.min(Math.max(0, (nowMs - change.at) / 1000), WEATHER_SECONDS)
+    const from = deckLook(change.from)
+    const to = deckLook(change.to)
+    const isGone = to.opacity <= 0 && elapsed >= WEATHER_SECONDS
+
+    if (!isGone && (from.opacity > 0 || to.opacity > 0)) {
+      css +=
+        `@keyframes deck { from { opacity: ${from.opacity.toFixed(2)}; transform: translateY(${from.y}px); } to { opacity: ${to.opacity.toFixed(2)}; transform: translateY(${to.y}px); } }\n` +
+        `.deck { ${once('deck', WEATHER_SECONDS, elapsed, 'ease-in-out')} }\n`
+      defs +=
+        '<radialGradient id="deck" cx="0.5" cy="0.5" r="0.5"><stop class="k1" offset="0"/><stop class="k2" offset="0.5"/><stop class="k3" offset="1"/></radialGradient>'
+      body +=
+        `<g class="deck" opacity="${to.opacity.toFixed(2)}" transform="translate(0 ${to.y})"><g class="m2">` +
+        '<ellipse cx="800" cy="-60" rx="1400" ry="330" fill="url(#deck)"/>' +
+        '<ellipse cx="-100" cy="130" rx="560" ry="310" fill="url(#deck)"/>' +
+        '<ellipse cx="300" cy="80" rx="520" ry="340" fill="url(#deck)"/>' +
+        '<ellipse cx="720" cy="150" rx="600" ry="320" fill="url(#deck)"/>' +
+        '<ellipse cx="1150" cy="90" rx="560" ry="350" fill="url(#deck)"/>' +
+        '<ellipse cx="1640" cy="150" rx="560" ry="310" fill="url(#deck)"/>' +
+        '</g></g>'
+    }
+  }
+
+  return { css, defs, body }
+}
+
+/**
+ * The scene as one SVG document.
+ * `now` is the clock in milliseconds, `working` whether a turn is running, and
+ * `changedAt` when that last changed (left out before the first turn).
+ * `flights` are the tool calls in the air, each a `kind` and the `at` it set
+ * off, and `cloudAt` when the last failed call's cloud set off.
+ * `weather` is the cloud deck moving `from` one level `to` another since `at`,
+ * and `clearedAt` when a compaction last cleared the sky.
+ */
+export function buildScene(state = {}) {
+  const nowMs = state.now ?? 0
+  const work = workLayer(state, nowMs)
+  const sky = skyLayer(state, nowMs)
+  const weather = weatherLayer(state, nowMs)
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax slice">` +
+    `<style>${style(nowMs / 1000, work, sky, weather)}</style>` +
+    '<defs>' +
+    '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop class="s1" offset="0"/><stop class="s2" offset="0.45"/><stop class="s3" offset="0.72"/>' +
+    '</linearGradient>' +
+    '<radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">' +
+    '<stop class="g1" offset="0"/><stop class="g2" offset="1"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="fog" cx="0.5" cy="0.5" r="0.5">' +
+    '<stop class="f1" offset="0"/><stop class="f2" offset="1"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="fire" cx="0.5" cy="0.5" r="0.5">' +
+    '<stop offset="0" stop-color="#ffb24d" stop-opacity="0.95"/><stop offset="0.4" stop-color="#ff9a45" stop-opacity="0.5"/><stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">' +
+    '<stop offset="0" stop-color="#ff8f45" stop-opacity="0.95"/><stop offset="0.5" stop-color="#ffab6b" stop-opacity="0.65"/><stop offset="1" stop-color="#ffd2a8" stop-opacity="0"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="gust" cx="0.5" cy="0.5" r="0.5">' +
+    '<stop class="v1" offset="0"/><stop class="v2" offset="1"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="aur1" cx="0.5" cy="0.5" r="0.5">' +
+    '<stop offset="0" stop-color="#6ee7b7" stop-opacity="0.8"/><stop offset="1" stop-color="#6ee7b7" stop-opacity="0"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="aur2" cx="0.5" cy="0.5" r="0.5">' +
+    '<stop offset="0" stop-color="#7dd3fc" stop-opacity="0.6"/><stop offset="1" stop-color="#7dd3fc" stop-opacity="0"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="aur3" cx="0.5" cy="0.5" r="0.5">' +
+    '<stop offset="0" stop-color="#a78bfa" stop-opacity="0.55"/><stop offset="1" stop-color="#a78bfa" stop-opacity="0"/>' +
+    '</radialGradient>' +
+    sky.defs +
+    weather.defs +
+    '</defs>' +
+    `<rect width="${W}" height="${H}" fill="url(#sky)"/>` +
+    '<g class="night"><g class="stars">' +
+    stars(11, 34, 't1') +
+    stars(23, 30, 't2') +
+    stars(37, 26, 't3') +
+    '</g>' +
+    '<path class="moon" d="M1268 372A34 34 0 1 0 1310 424A27 27 0 0 1 1268 372Z"/>' +
+    '</g>' +
+    (work.isDrawn ? aurora(work.opacity) + sunrise(work.opacity) : '') +
+    weather.body +
+    sky.body +
+    '<g class="glow"><ellipse class="breathe" cx="1150" cy="700" rx="520" ry="330" fill="url(#glow)"/></g>' +
+    `<path class="far" d="${ridgePath(FAR)}"/>` +
+    '<g class="mist"><ellipse class="m1" cx="620" cy="752" rx="760" ry="54" fill="url(#fog)"/></g>' +
+    `<path class="mid" d="${ridgePath(MID)}"/>` +
+    (work.isDrawn ? campfire(work.opacity) : '') +
+    '<g class="mist"><ellipse class="m2" cx="1040" cy="838" rx="820" ry="50" fill="url(#fog)"/></g>' +
+    `<path class="near" d="${ridgePath(NEAR)}"/>` +
+    '<g class="mist"><ellipse class="m3" cx="520" cy="952" rx="900" ry="58" fill="url(#fog)"/></g>' +
+    (work.isDrawn ? wisps(work.opacity) : '') +
+    '</svg>'
+  )
+}
