@@ -127,34 +127,80 @@ const BEACONS = [
 const BEACON_LIGHT_STEP = 0.35
 const BEACON_DARK_STEP = 0.6
 
-// How long a beacon flares red after a failed call.
-export const FLARE_SECONDS = 4
+// How long a beacon flares red after a failed call, and how long after the
+// one before it each beacon takes the flare up.
+export const FLARE_SECONDS = 6
+const FLARE_STEP = 0.3
 
-// Torchlit columns: riders filing along a ridge. A crossing takes `seconds`,
-// riders ride `spacing` apart, the head starts `head` of the way across, and
-// the rider at place i joins `first + i * every` seconds into the turn.
+// The sides of the scene: the outer three tenths at the left and the right.
+// The app lays the conversation over the middle, so what moves keeps to these.
+const SIDE = 0.3 * W
+
+// Torchlit columns: riders filing along a ridge at one side of the scene.
+// Each turn draws a side, a direction and a place for each column. A rider
+// crosses the side in `seconds`, riders ride `spacing` apart, and the rider
+// at place i joins `first + i * every` seconds into the turn.
 const COLUMNS = [
-  { name: 'mm', ridge: 'mid', points: MID, dir: 1, size: 0.6, count: 12, seconds: 100, spacing: 17, head: 0.25, first: 0, every: 4 },
-  { name: 'mf', ridge: 'far', points: FAR, dir: -1, size: 0.4, count: 7, seconds: 150, spacing: 12, head: 0.3, first: 6, every: 6 },
+  { name: 'mm', ridge: 'mid', points: MID, size: 0.6, count: 12, seconds: 32, spacing: 17, first: 0, every: 4 },
+  { name: 'mf', ridge: 'far', points: FAR, size: 0.4, count: 7, seconds: 48, spacing: 12, first: 6, every: 6 },
 ]
 const MARCH_MARGIN = 40
+const MARCH_SIDES = [
+  [-MARCH_MARGIN, SIDE],
+  [W - SIDE, W + MARCH_MARGIN],
+]
+// The part of a crossing a rider takes to come into view, and to leave it.
+const MARCH_FADE = 0.1
 
-// A crossing of the whole scene along a ridge, as one set of keyframes.
-const MARCH_CSS = COLUMNS.map(({ name, points, dir }) => {
-  const stops = [[-MARCH_MARGIN, points[0][1]], ...points, [W + MARCH_MARGIN, points[points.length - 1][1]]]
+// Where a rider stands, `part` of the way (0 to 1) across a side.
+function marchAt(points, [x0, x1], dir, part) {
+  const x = Math.round(dir > 0 ? x0 + part * (x1 - x0) : x1 - part * (x1 - x0))
+
+  return [x, Math.round(ridgeAt(points, x))]
+}
+
+// A crossing of one side along a ridge, as one set of keyframes: into view at
+// one end and out of it at the other, so the column never crosses the middle.
+function marchKeys(name, points, side, dir) {
+  const [x0, x1] = side
+  const parts = new Set([0, MARCH_FADE, 1 - MARCH_FADE, 1])
+
+  for (const [x] of points) {
+    if (x > x0 && x < x1) {
+      parts.add(dir > 0 ? (x - x0) / (x1 - x0) : (x1 - x) / (x1 - x0))
+    }
+  }
 
   return (
     `@keyframes march-${name} { ` +
-    stops
-      .map(([x, y]) => {
-        const part = ((x + MARCH_MARGIN) / (W + 2 * MARCH_MARGIN)) * 100
+    [...parts]
+      .sort((p, q) => p - q)
+      .map(part => {
+        const [x, y] = marchAt(points, side, dir, part)
+        const opacity = Math.min(1, part / MARCH_FADE, (1 - part) / MARCH_FADE)
 
-        return `${(dir > 0 ? part : 100 - part).toFixed(1)}% { transform: translate(${x}px, ${y}px); }`
+        return `${(part * 100).toFixed(1)}% { transform: translate(${x}px, ${y}px); opacity: ${opacity.toFixed(2)}; }`
       })
       .join(' ') +
     ' }\n'
   )
-}).join('')
+}
+
+// Where a shooting star sets off, drawn for each flight: at one side of the
+// sky, and placed so that its whole fall stays on that side.
+const STAR_SIDES = [
+  [30, SIDE - 10],
+  [W - SIDE + 10, W - 30],
+]
+
+function starStart(at, vx) {
+  const rnd = seeded((Math.floor(at) + 13) % 2147483647)
+  const [x0, x1] = STAR_SIDES[rnd() < 0.5 ? 0 : 1]
+  const low = x0 + Math.max(0, -vx)
+  const high = x1 - Math.max(0, vx)
+
+  return [Math.round(low + rnd() * (high - low)), Math.round(50 + rnd() * 200)]
+}
 
 // A rider, drawn at the foot of the horse: one outline, the legs, tail and
 // arm as strokes, and a torch. The rider at the head carries a banner.
@@ -373,7 +419,7 @@ function part(name, work, wait, span) {
 // their beacons light from the nearest peak to the farthest and riders join
 // the torchlit columns one by one; when the turn ends the beacons go dark in
 // the same order and the torches wink out from the rear. A failed call makes
-// the nearest beacon flare red.
+// every beacon flare red, the nearest first.
 function companyLayer(state, work, nowMs) {
   const out = { css: '', far: '', mid: '', near: '' }
   const flaredFor = state.cloudAt === undefined ? -1 : (nowMs - state.cloudAt) / 1000
@@ -385,11 +431,11 @@ function companyLayer(state, work, nowMs) {
       const wait = i * (work.isWorking ? BEACON_LIGHT_STEP : BEACON_DARK_STEP)
       let flare = ''
 
-      if (i === 0 && flaredFor >= 0 && flaredFor < FLARE_SECONDS) {
+      if (flaredFor >= 0 && flaredFor < FLARE_SECONDS + i * FLARE_STEP) {
         out.css +=
-          '@keyframes flare { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }\n' +
-          `.flare { ${once('flare', FLARE_SECONDS, flaredFor, 'ease-out')} }\n`
-        flare = '<circle class="flare" opacity="0" r="26" fill="url(#flare)"/>'
+          (i === 0 ? '@keyframes flare { 0% { opacity: 0; } 10% { opacity: 1; } 40% { opacity: 0.45; } 60% { opacity: 1; } 100% { opacity: 0; } }\n' : '') +
+          `.fl${i} { animation: flare ${FLARE_SECONDS}s ease-out ${(i * FLARE_STEP - flaredFor).toFixed(2)}s both; }\n`
+        flare = `<circle class="flare fl${i}" opacity="0" r="34" fill="url(#flare)"/>`
       }
       out.css += part(`bk${i}`, work, wait, work.isWorking ? 0.8 : 1.2)
       fire =
@@ -407,24 +453,29 @@ function companyLayer(state, work, nowMs) {
   if (!work.isDrawn) {
     return out
   }
-  out.css += MARCH_CSS
   const startedAt = state.startedAt ?? state.changedAt
   const since = Math.max(0, (nowMs - startedAt) / 1000)
   // How long the turn ran, or has run so far: that is how many riders joined.
   const ran = work.isWorking ? work.elapsed : Math.max(0, (state.changedAt - startedAt) / 1000)
 
-  for (const { name, ridge, points, dir, size, count, seconds, spacing, head, first, every } of COLUMNS) {
+  // This turn's draw: a side, a direction and a place for each column.
+  const rnd = seeded(Math.floor(startedAt) % 2147483647)
+
+  for (const { name, ridge, points, size, count, seconds, spacing, first, every } of COLUMNS) {
+    const side = MARCH_SIDES[rnd() < 0.5 ? 0 : 1]
+    const dir = rnd() < 0.5 ? 1 : -1
+    const lead = rnd() * seconds
+
+    out.css += marchKeys(name, points, side, dir)
     const joined = Math.min(count, ran < first ? 0 : 1 + Math.floor((ran - first) / every))
-    const gap = spacing / ((W + 2 * MARCH_MARGIN) / seconds)
+    const gap = spacing / ((side[1] - side[0]) / seconds)
     const step = Math.min(0.35, 4 / Math.max(1, joined))
 
     for (let i = 0; i < (work.isWorking ? count : joined); i += 1) {
-      const at = (((since + head * seconds - i * gap) % seconds) + seconds) % seconds
+      const at = (((since + lead - i * gap) % seconds) + seconds) % seconds
       const wait = work.isWorking ? first + i * every : (joined - 1 - i) * step
       // Where the rider is now, for a surface that draws the scene still.
-      const across = (at / seconds) * (W + 2 * MARCH_MARGIN)
-      const x = Math.round(dir > 0 ? across - MARCH_MARGIN : W + MARCH_MARGIN - across)
-      const y = Math.round(ridgeAt(points, x))
+      const [x, y] = marchAt(points, side, dir, at / seconds)
 
       out.css +=
         `.${name}${i} { animation: march-${name} ${seconds}s linear -${at.toFixed(2)}s infinite; }\n` +
@@ -451,17 +502,17 @@ function wisps(opacity) {
   )
 }
 
-// What each kind of tool call sends across the sky. A star's path is where its
-// head starts and ends; a flock is a list of birds as x, y and size.
+// What each kind of tool call sends across the sky. A star's path is how far
+// its head falls, across and down; a flock is a list of birds as x, y and size.
 const KINDS = {
   edit: {
     color: '#ffd27a',
-    star: [260, 110, 1010, 470],
+    star: [300, 330],
     bird: { from: [-320, 340], to: [1920, 270], flock: [[0, 0, 1.3]] },
   },
   shell: {
     color: '#cfe0ff',
-    star: [1380, 70, 640, 420],
+    star: [-280, 300],
     bird: {
       from: [1920, 220],
       to: [-320, 260],
@@ -470,12 +521,12 @@ const KINDS = {
   },
   web: {
     color: '#7ef0d0',
-    star: [620, 50, 1320, 330],
+    star: [320, 240],
     bird: { from: [-320, 170], to: [1920, 110], flock: [[0, 0, 0.75], [-60, 10, 0.7], [-120, 20, 0.65]] },
   },
   other: {
     color: '#ffffff',
-    star: [1120, 150, 560, 440],
+    star: [-300, 260],
     bird: { from: [1920, 430], to: [-320, 400], flock: [[0, 0, 0.95], [56, 18, 0.8]] },
   },
 }
@@ -523,12 +574,13 @@ function skyLayer(state, nowMs) {
       '</g></g></g>'
 
     if (elapsed < STAR_SECONDS) {
-      const [x1, y1, x2, y2] = kind.star
-      const angle = Math.round((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI)
+      const [vx, vy] = kind.star
+      const angle = Math.round((Math.atan2(vy, vx) * 180) / Math.PI)
+      const [sx, sy] = starStart(flight.at, vx)
 
       css += `.n${i} { ${once(`star-${flight.kind}`, STAR_SECONDS, elapsed, 'ease-in')} }\n`
       body +=
-        `<g class="night"><g transform="translate(${dx} ${dy})"><g class="n${i}" opacity="0"><g transform="rotate(${angle})">` +
+        `<g class="night"><g transform="translate(${sx} ${sy})"><g class="n${i}" opacity="0"><g transform="rotate(${angle})">` +
         `<path d="M0 0L-300 -2.2L-300 2.2Z" fill="url(#tail-${flight.kind})"/>` +
         `<circle r="11" fill="url(#halo-${flight.kind})"/><circle r="2.6" fill="#ffffff"/>` +
         '</g></g></g></g>'
@@ -540,7 +592,7 @@ function skyLayer(state, nowMs) {
 
     css +=
       `@keyframes bird-${name} { 0% { transform: translate(${bird.from[0]}px, ${bird.from[1]}px); opacity: 0; } 6% { opacity: 1; } 94% { opacity: 1; } 100% { transform: translate(${bird.to[0]}px, ${bird.to[1]}px); opacity: 0; } }\n` +
-      `@keyframes star-${name} { 0% { transform: translate(${star[0]}px, ${star[1]}px); opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { transform: translate(${star[2]}px, ${star[3]}px); opacity: 0; } }\n`
+      `@keyframes star-${name} { 0% { transform: translate(0px, 0px); opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { transform: translate(${star[0]}px, ${star[1]}px); opacity: 0; } }\n`
     defs +=
       `<linearGradient id="tail-${name}" x1="1" y1="0" x2="0" y2="0">` +
       `<stop offset="0" stop-color="${color}" stop-opacity="1"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>` +

@@ -98,14 +98,17 @@ test('the mountain works through a main turn and settles after it', async ($, on
   expect(busy.split('rider" opacity="1"').length - 1).toBe(4)
   expect(busy.split('rider" opacity="0"').length - 1).toBe(15)
 
-  // Drawn still, the head rider stands on the middle ridge, a quarter of the
-  // way across and 10 s on, not in the corner of the scene.
-  const head = /class="mm0" transform="translate[(]([0-9]+) ([0-9]+)[)]"/.exec(busy)
+  // Drawn still, every rider stands on a ridge at one side of the scene,
+  // clear of the middle, where the conversation lies.
+  const riders = [...busy.matchAll(/class="m[mf][0-9]+" transform="translate[(](-?[0-9]+) ([0-9]+)[)]"/g)]
 
-  expect(Number(head?.[1])).toBeGreaterThan(450)
-  expect(Number(head?.[1])).toBeLessThan(650)
-  expect(Number(head?.[2])).toBeGreaterThan(700)
-  expect(Number(head?.[2])).toBeLessThan(880)
+  expect(riders.length).toBe(19)
+
+  for (const [, x, y] of riders) {
+    expect(Number(x) <= 480 || Number(x) >= 1120).toBe(true)
+    expect(Number(y)).toBeGreaterThan(600)
+    expect(Number(y)).toBeLessThan(880)
+  }
 
   // A subagent starting and finishing leaves the mountain at work.
   await $.turn.start({ text: 'side', turnId: 'sub-1', agentId: 'agent-1' })
@@ -160,6 +163,12 @@ test('a tool call sends a flight of its kind, and a busy stretch is drawn togeth
   expect(first).toContain('@keyframes bird-edit')
   expect(first).toContain('@keyframes star-edit')
 
+  // The star falls at one side of the sky, and stays on it.
+  const star = /class="night"><g transform="translate[(]([0-9]+) ([0-9]+)[)]"><g class="n0"/.exec(first)
+  const from = Number(star?.[1])
+
+  expect((from >= 30 && from + 300 <= 470) || (from >= 1130 && from + 300 <= 1570)).toBe(true)
+
   // Calls inside the gap wait for one redraw, and a kind already aloft is not sent twice.
   await clock.advance(500)
   await call('Bash', 't2')
@@ -194,18 +203,18 @@ test('a failed call rolls a cloud past, and a stopped one does not', async ($, o
   await fail(false)
   expect(await sceneNow($)).toContain('class="roll"')
   // No beacon is lit outside a turn, so none flares.
-  expect(await sceneNow($)).not.toContain('class="flare"')
+  expect(await sceneNow($)).not.toContain('class="flare')
 
   await clock.advance(20_000)
   expect(await sceneNow($)).not.toContain('class="roll"')
 
-  // In a turn the beacons are lit, and the nearest flares red for a moment.
+  // In a turn the beacons are lit, and each flares red for a moment.
   await $.turn.start({ text: 'go', turnId: 'main-1' })
   await clock.advance(5_000)
   await fail(false)
-  expect(await sceneNow($)).toContain('class="flare"')
-  await clock.advance(6_000)
-  expect(await sceneNow($)).not.toContain('class="flare"')
+  expect((await sceneNow($)).split('class="flare fl').length - 1).toBe(7)
+  await clock.advance(9_000)
+  expect(await sceneNow($)).not.toContain('class="flare')
 })
 
 test('cloud builds as the context fills, and a compaction clears the sky', async ($, on) => {

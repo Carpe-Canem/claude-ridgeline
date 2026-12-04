@@ -2,8 +2,8 @@
 
 A theme mod for Claude Code: a misty mountain dawn in light mode and a starlit indigo night in dark mode, drawn as an animated backdrop that follows the session.
 
-- **Mountain at work.** While Claude works, the sky stirs, signal beacons light from peak to peak, and torchlit riders join a column along the ridges. When the turn ends the beacons go dark and the torches wink out from the rear.
-- **Tool calls.** Each sends birds across the sky by day and a shooting star by night, different for edits, shell commands and web requests. A failed call rolls a dark cloud past and makes the nearest beacon flare red.
+- **Mountain at work.** While Claude works, the sky stirs, signal beacons light from peak to peak, and torchlit riders join columns along the ridges. Riders and shooting stars keep to the left and right of the scene, at places drawn afresh each time, so the conversation does not cover them. When the turn ends the beacons go dark and the torches wink out from the rear.
+- **Tool calls.** Each sends birds across the sky by day and a shooting star by night, different for edits, shell commands and web requests. A failed call rolls a dark cloud past and makes the beacons flare red, the nearest first.
 - **Context as weather.** A cloud deck builds as the context nears compaction, and a compaction clears the sky.
 
 Motion is dropped when the system asks for reduced motion.
