@@ -69,6 +69,7 @@ const STYLE: ThemeStyle = {
 // the module, so a reload starts calm and the scene cannot stick on windy.
 let working = false
 let changedAt: number | undefined
+let startedAt: number | undefined
 
 // Tool calls in the sky. A finished call asks for a flight of its kind, and the
 // asks are drawn together, a few seconds apart at the closest: a busy stretch
@@ -275,6 +276,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       working = true
       changedAt = await $.clock.now()
+      startedAt = changedAt
       $.ui.invalidate('ui.render')
     }
 
@@ -346,11 +348,11 @@ export const register: Register = on => {
 
     return (
       <Svg
-        source={buildScene({ now, working, changedAt, flights, cloudAt, weather, clearedAt })}
+        source={buildScene({ now, working, changedAt, startedAt, flights, cloudAt, weather, clearedAt })}
         alt={
           working
-            ? 'Three mountain ridges in a rising wind, with small campfires lit along the ridges while Claude works'
-            : 'Three mountain ridges with mist drifting between them, under a dawn sky by day and stars by night'
+            ? 'Three mountain ridges in a rising wind, with beacons lit on the peaks and torchlit riders filing along the ridges while Claude works'
+            : 'Three mountain ridges with mist drifting between them and unlit beacons on the peaks, under a dawn sky by day and stars by night'
         }
         isInteractive
       />

@@ -9,6 +9,7 @@ export type SceneState = {
   now?: number
   working?: boolean
   changedAt?: number
+  startedAt?: number
   flights?: readonly Flight[]
   cloudAt?: number
   weather?: Weather
@@ -22,6 +23,7 @@ export const STAR_SECONDS: number
 export const CLOUD_SECONDS: number
 export const WEATHER_SECONDS: number
 export const CLEARING_SECONDS: number
+export const FLARE_SECONDS: number
 
 export function deckLook(level: number): { opacity: number; y: number }
 

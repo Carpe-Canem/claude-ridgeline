@@ -78,23 +78,97 @@ const FAR = ridgePoints(5, 700, 62, 40)
 const MID = ridgePoints(17, 790, 54, 32)
 const NEAR = ridgePoints(29, 880, 46, 32)
 
-// Campfires: small points of light scattered along the three ridgelines,
-// smaller on the far ridge. Picked once, so they are in the same places
-// every time the scene is built.
-function camps(points, seed, count, size) {
-  const rnd = seeded(seed)
+// The height of a ridge's line at x, held at its ends beyond the scene.
+function ridgeAt(points, x) {
+  const step = points[1][0] - points[0][0]
+  const i = Math.min(points.length - 2, Math.max(0, Math.floor(x / step)))
+  const [x1, y1] = points[i]
+  const [x2, y2] = points[i + 1]
+  const part = Math.min(1, Math.max(0, (x - x1) / (x2 - x1)))
+
+  return y1 + (y2 - y1) * part
+}
+
+// A ridge's summits, highest first, each at least `apart` from the others.
+function peaks(points, apart) {
+  const tops = []
+
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const [x, y] = points[i]
+
+    if (x >= 80 && x <= W - 80 && y <= points[i - 1][1] && y <= points[i + 1][1]) {
+      tops.push([x, y])
+    }
+  }
+  tops.sort((a, b) => a[1] - b[1])
   const picked = []
 
-  for (let i = 0; i < count; i += 1) {
-    const [x, y] = points[1 + Math.floor(rnd() * (points.length - 2))]
-
-    picked.push({ x: x + Math.round((rnd() - 0.5) * 16), y: y - 1, size, beat: 1 + Math.floor(rnd() * 3) })
+  for (const top of tops) {
+    if (picked.every(([x]) => Math.abs(x - top[0]) >= apart)) {
+      picked.push(top)
+    }
   }
 
   return picked
 }
 
-const CAMPS = [...camps(FAR, 41, 6, 1.6), ...camps(MID, 53, 7, 2.3), ...camps(NEAR, 67, 5, 3)]
+// Beacons: a cairn on the highest summits, listed from the nearest ridge to
+// the farthest, which is the order their fires light and go dark in.
+const beaconsOn = (points, apart, count, size, ridge) =>
+  peaks(points, apart)
+    .slice(0, count)
+    .map(([x, y]) => ({ x, y, size, ridge }))
+
+const BEACONS = [
+  ...beaconsOn(NEAR, 500, 2, 1.5, 'near'),
+  ...beaconsOn(MID, 420, 2, 1.1, 'mid'),
+  ...beaconsOn(FAR, 360, 3, 0.75, 'far'),
+]
+const BEACON_LIGHT_STEP = 0.35
+const BEACON_DARK_STEP = 0.6
+
+// How long a beacon flares red after a failed call.
+export const FLARE_SECONDS = 4
+
+// Torchlit columns: riders filing along a ridge. A crossing takes `seconds`,
+// riders ride `spacing` apart, the head starts `head` of the way across, and
+// the rider at place i joins `first + i * every` seconds into the turn.
+const COLUMNS = [
+  { name: 'mm', ridge: 'mid', points: MID, dir: 1, size: 0.6, count: 12, seconds: 100, spacing: 17, head: 0.25, first: 0, every: 4 },
+  { name: 'mf', ridge: 'far', points: FAR, dir: -1, size: 0.4, count: 7, seconds: 150, spacing: 12, head: 0.3, first: 6, every: 6 },
+]
+const MARCH_MARGIN = 40
+
+// A crossing of the whole scene along a ridge, as one set of keyframes.
+const MARCH_CSS = COLUMNS.map(({ name, points, dir }) => {
+  const stops = [[-MARCH_MARGIN, points[0][1]], ...points, [W + MARCH_MARGIN, points[points.length - 1][1]]]
+
+  return (
+    `@keyframes march-${name} { ` +
+    stops
+      .map(([x, y]) => {
+        const part = ((x + MARCH_MARGIN) / (W + 2 * MARCH_MARGIN)) * 100
+
+        return `${(dir > 0 ? part : 100 - part).toFixed(1)}% { transform: translate(${x}px, ${y}px); }`
+      })
+      .join(' ') +
+    ' }\n'
+  )
+}).join('')
+
+// A rider, drawn at the foot of the horse: one outline, the legs, tail and
+// arm as strokes, and a torch. The rider at the head carries a banner.
+const RIDER =
+  '<path class="sil" d="M-6 -7.5Q-6 -10 0 -10Q4 -10 5 -9L8 -13.5L10.4 -12.6L9.6 -10.8L7.8 -10.6L6.4 -6.5Q5 -5 0 -5Q-6 -5 -6 -7.5Z' +
+  'M-1.6 -9.5L-0.2 -15.2L1.6 -15.2L2.4 -9.5ZM-0.6 -16.8a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0Z"/>'
+const RIDER_LEGS = 'M-4.5 -6L-5 0M-2.5 -5.5L-2 0M3 -5.5L2.6 0M5 -6L5.6 0M-5.8 -8.5Q-8.6 -7 -8 -3.5'
+
+function rider(i) {
+  return i === 0
+    ? `${RIDER}<path class="sil-line" d="${RIDER_LEGS}M2.2 -11L2.2 -27"/><path class="pennant" d="M2.2 -27L-7.5 -25L2.2 -22.4Z"/>`
+    : `${RIDER}<path class="sil-line" d="${RIDER_LEGS}M1.4 -13L5 -19.5"/>` +
+        `<g transform="translate(5 -20.6)"><circle class="e${1 + (i % 3)}" r="6" fill="url(#fire)"/><circle r="1.2" fill="#ffd9a0"/></g>`
+}
 
 // One loop, picked up where the clock says it is.
 function loop(name, seconds, t, { alternate = true, offset = 0 } = {}) {
@@ -106,7 +180,7 @@ function loop(name, seconds, t, { alternate = true, offset = 0 } = {}) {
     : `animation: ${name} ${seconds}s linear -${at}s infinite;`
 }
 
-function style(t, work, sky, weather) {
+function style(t, work, sky, weather, company) {
   return `
 :root {
   --sky-top: #dbe3ee;
@@ -130,6 +204,7 @@ function style(t, work, sky, weather) {
   --glow-o: 0.85;
   --fire-o: 0.9;
   --smoke: #8d99ab;
+  --sil: #36435c;
   --night: 0;
 }
 @media (prefers-color-scheme: dark) {
@@ -155,6 +230,7 @@ function style(t, work, sky, weather) {
     --glow-o: 0.3;
     --fire-o: 1;
     --smoke: #6f7c96;
+    --sil: #05070c;
     --night: 1;
   }
 }
@@ -191,7 +267,10 @@ function style(t, work, sky, weather) {
 .stars { fill: #e6ecff; }
 .moon { fill: #dfe7f8; }
 .fireglow { opacity: var(--fire-o); }
-.smoke { fill: var(--smoke); }
+.sil { fill: var(--sil); }
+.sil-line { fill: none; stroke: var(--sil); stroke-width: 1; stroke-linecap: round; }
+.pennant { fill: #b8433a; }
+.thread { fill: none; stroke: var(--smoke); stroke-width: 1; stroke-linecap: round; opacity: 0.4; }
 @keyframes drift-a { from { transform: translateX(-110px); } to { transform: translateX(110px); } }
 @keyframes drift-b { from { transform: translateX(130px); } to { transform: translateX(-130px); } }
 @keyframes twinkle { from { opacity: 1; } to { opacity: 0.6; } }
@@ -220,6 +299,7 @@ function style(t, work, sky, weather) {
 .a2 { ${loop('sway', 34, t, { offset: 11 })} }
 .a3 { ${loop('sway', 41, t, { offset: 23 })} }
 ${work.css}
+${company.css}
 ${sky.css}
 ${weather.css}
 `
@@ -229,7 +309,7 @@ ${weather.css}
 // few seconds after it ends, and otherwise not drawn at all.
 function workLayer(state, nowMs) {
   if (state.changedAt === undefined) {
-    return { isDrawn: false, css: '', opacity: '0' }
+    return { isDrawn: false, isWorking: false, elapsed: 0, css: '', opacity: '0' }
   }
   const elapsed = Math.max(0, (nowMs - state.changedAt) / 1000)
 
@@ -238,17 +318,21 @@ function workLayer(state, nowMs) {
 
     return {
       isDrawn: true,
+      isWorking: true,
+      elapsed,
       css: `.work { animation: arrive ${ARRIVE_SECONDS}s ease-out -${at}s both; }`,
       opacity: '1',
     }
   }
 
   if (elapsed >= SETTLE_SECONDS) {
-    return { isDrawn: false, css: '', opacity: '0' }
+    return { isDrawn: false, isWorking: false, elapsed, css: '', opacity: '0' }
   }
 
   return {
     isDrawn: true,
+    isWorking: false,
+    elapsed,
     css: `.work { animation: settle ${SETTLE_SECONDS}s ease-in -${elapsed.toFixed(2)}s both; }`,
     opacity: '0',
   }
@@ -275,16 +359,83 @@ function sunrise(opacity) {
   )
 }
 
-function campfire(opacity) {
-  return (
-    `<g class="work" opacity="${opacity}"><g class="fireglow">` +
-    CAMPS.map(
-      ({ x, y, size, beat }) =>
-        `<g class="e${beat}"><circle cx="${x}" cy="${y}" r="${(size * 5).toFixed(1)}" fill="url(#fire)"/>` +
-        `<circle cx="${x}" cy="${y}" r="${size.toFixed(1)}" fill="#ffd9a0"/></g>`,
-    ).join('') +
-    '</g></g>'
-  )
+// One working part's own arrival or leaving: it starts `wait` seconds after
+// the turn started or ended, and takes `span`.
+function part(name, work, wait, span) {
+  const delay = (wait - work.elapsed).toFixed(2)
+
+  return work.isWorking
+    ? `.${name} { animation: arrive ${span}s ease-out ${delay}s both; }\n`
+    : `.${name} { animation: settle ${span}s ease-in ${delay}s both; }\n`
+}
+
+// The company on the ridges. The cairns always stand. While Claude works
+// their beacons light from the nearest peak to the farthest and riders join
+// the torchlit columns one by one; when the turn ends the beacons go dark in
+// the same order and the torches wink out from the rear. A failed call makes
+// the nearest beacon flare red.
+function companyLayer(state, work, nowMs) {
+  const out = { css: '', far: '', mid: '', near: '' }
+  const flaredFor = state.cloudAt === undefined ? -1 : (nowMs - state.cloudAt) / 1000
+
+  BEACONS.forEach(({ x, y, size, ridge }, i) => {
+    let fire = ''
+
+    if (work.isDrawn) {
+      const wait = i * (work.isWorking ? BEACON_LIGHT_STEP : BEACON_DARK_STEP)
+      let flare = ''
+
+      if (i === 0 && flaredFor >= 0 && flaredFor < FLARE_SECONDS) {
+        out.css +=
+          '@keyframes flare { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }\n' +
+          `.flare { ${once('flare', FLARE_SECONDS, flaredFor, 'ease-out')} }\n`
+        flare = '<circle class="flare" opacity="0" r="26" fill="url(#flare)"/>'
+      }
+      out.css += part(`bk${i}`, work, wait, work.isWorking ? 0.8 : 1.2)
+      fire =
+        `<g class="bk${i}" opacity="${work.isWorking && work.elapsed >= wait ? 1 : 0}"><g transform="translate(0 -9)">` +
+        '<path class="thread" d="M0 -8q3 -7 0 -14q-3 -7 0 -14"/>' +
+        `<circle class="e${1 + (i % 3)}" r="17" fill="url(#fire)"/>` +
+        flare +
+        `<path class="e${1 + ((i + 1) % 3)}" d="M0 0.5Q-2.6 -2.4 0 -7.5Q2.6 -2.4 0 0.5Z" fill="#ffcf8a"/><circle r="1.1" fill="#ffd9a0"/>` +
+        '</g></g>'
+    }
+    out[ridge] +=
+      `<g transform="translate(${x} ${y + 1}) scale(${size})"><path class="sil" d="M-4.5 0L-3 -7L-4 -7L-4 -8.2L4 -8.2L4 -7L3 -7L4.5 0Z"/>${fire}</g>`
+  })
+
+  if (!work.isDrawn) {
+    return out
+  }
+  out.css += MARCH_CSS
+  const startedAt = state.startedAt ?? state.changedAt
+  const since = Math.max(0, (nowMs - startedAt) / 1000)
+  // How long the turn ran, or has run so far: that is how many riders joined.
+  const ran = work.isWorking ? work.elapsed : Math.max(0, (state.changedAt - startedAt) / 1000)
+
+  for (const { name, ridge, points, dir, size, count, seconds, spacing, head, first, every } of COLUMNS) {
+    const joined = Math.min(count, ran < first ? 0 : 1 + Math.floor((ran - first) / every))
+    const gap = spacing / ((W + 2 * MARCH_MARGIN) / seconds)
+    const step = Math.min(0.35, 4 / Math.max(1, joined))
+
+    for (let i = 0; i < (work.isWorking ? count : joined); i += 1) {
+      const at = (((since + head * seconds - i * gap) % seconds) + seconds) % seconds
+      const wait = work.isWorking ? first + i * every : (joined - 1 - i) * step
+      // Where the rider is now, for a surface that draws the scene still.
+      const across = (at / seconds) * (W + 2 * MARCH_MARGIN)
+      const x = Math.round(dir > 0 ? across - MARCH_MARGIN : W + MARCH_MARGIN - across)
+      const y = Math.round(ridgeAt(points, x))
+
+      out.css +=
+        `.${name}${i} { animation: march-${name} ${seconds}s linear -${at.toFixed(2)}s infinite; }\n` +
+        part(`${name}a${i}`, work, wait, work.isWorking ? 1.5 : 1)
+      out[ridge] +=
+        `<g class="${name}${i}" transform="translate(${x} ${y})"><g class="${name}a${i} rider" opacity="${work.isWorking && i < joined ? 1 : 0}">` +
+        `<g transform="scale(${dir * size} ${size})">${rider(i)}</g></g></g>`
+    }
+  }
+
+  return out
 }
 
 // Wind: broad bands crossing the whole scene. Each rests in view, for a
@@ -482,7 +633,8 @@ function weatherLayer(state, nowMs) {
 /**
  * The scene as one SVG document.
  * `now` is the clock in milliseconds, `working` whether a turn is running, and
- * `changedAt` when that last changed (left out before the first turn).
+ * `changedAt` when that last changed (left out before the first turn), and
+ * `startedAt` when the last turn started.
  * `flights` are the tool calls in the air, each a `kind` and the `at` it set
  * off, and `cloudAt` when the last failed call's cloud set off.
  * `weather` is the cloud deck moving `from` one level `to` another since `at`,
@@ -493,10 +645,11 @@ export function buildScene(state = {}) {
   const work = workLayer(state, nowMs)
   const sky = skyLayer(state, nowMs)
   const weather = weatherLayer(state, nowMs)
+  const company = companyLayer(state, work, nowMs)
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax slice">` +
-    `<style>${style(nowMs / 1000, work, sky, weather)}</style>` +
+    `<style>${style(nowMs / 1000, work, sky, weather, company)}</style>` +
     '<defs>' +
     '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">' +
     '<stop class="s1" offset="0"/><stop class="s2" offset="0.45"/><stop class="s3" offset="0.72"/>' +
@@ -509,6 +662,9 @@ export function buildScene(state = {}) {
     '</radialGradient>' +
     '<radialGradient id="fire" cx="0.5" cy="0.5" r="0.5">' +
     '<stop offset="0" stop-color="#ffb24d" stop-opacity="0.95"/><stop offset="0.4" stop-color="#ff9a45" stop-opacity="0.5"/><stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="flare" cx="0.5" cy="0.5" r="0.5">' +
+    '<stop offset="0" stop-color="#ff4a3a" stop-opacity="0.95"/><stop offset="1" stop-color="#ff4a3a" stop-opacity="0"/>' +
     '</radialGradient>' +
     '<radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">' +
     '<stop offset="0" stop-color="#ff8f45" stop-opacity="0.95"/><stop offset="0.5" stop-color="#ffab6b" stop-opacity="0.65"/><stop offset="1" stop-color="#ffd2a8" stop-opacity="0"/>' +
@@ -541,11 +697,13 @@ export function buildScene(state = {}) {
     sky.body +
     '<g class="glow"><ellipse class="breathe" cx="1150" cy="700" rx="520" ry="330" fill="url(#glow)"/></g>' +
     `<path class="far" d="${ridgePath(FAR)}"/>` +
+    company.far +
     '<g class="mist"><ellipse class="m1" cx="620" cy="752" rx="760" ry="54" fill="url(#fog)"/></g>' +
     `<path class="mid" d="${ridgePath(MID)}"/>` +
-    (work.isDrawn ? campfire(work.opacity) : '') +
+    company.mid +
     '<g class="mist"><ellipse class="m2" cx="1040" cy="838" rx="820" ry="50" fill="url(#fog)"/></g>' +
     `<path class="near" d="${ridgePath(NEAR)}"/>` +
+    company.near +
     '<g class="mist"><ellipse class="m3" cx="520" cy="952" rx="900" ry="58" fill="url(#fog)"/></g>' +
     (work.isDrawn ? wisps(work.opacity) : '') +
     '</svg>'

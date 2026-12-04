@@ -77,8 +77,12 @@ test('the mountain works through a main turn and settles after it', async ($, on
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
 
-  // Before any turn: calm, with no campfire drawn at all.
-  expect(await sceneNow($)).not.toContain('class="work"')
+  // Before any turn: calm, the beacons unlit and no riders out.
+  const calm = await sceneNow($)
+
+  expect(calm).not.toContain('class="work"')
+  expect(calm).not.toContain('class="bk0"')
+  expect(calm).not.toContain('rider')
 
   await $.turn.start({ text: 'go', turnId: 'main-1' })
   await clock.advance(10_000)
@@ -88,12 +92,27 @@ test('the mountain works through a main turn and settles after it', async ($, on
   expect(busy).toContain('class="work" opacity="1"')
   expect(busy).toContain('animation: arrive')
 
+  // Every beacon is lit, and the riders who have joined so far are out:
+  // three on the middle ridge (one every 4 s) and one on the far ridge.
+  expect(busy.split(/class="bk[0-9]+" opacity="1"/).length - 1).toBe(7)
+  expect(busy.split('rider" opacity="1"').length - 1).toBe(4)
+  expect(busy.split('rider" opacity="0"').length - 1).toBe(15)
+
+  // Drawn still, the head rider stands on the middle ridge, a quarter of the
+  // way across and 10 s on, not in the corner of the scene.
+  const head = /class="mm0" transform="translate[(]([0-9]+) ([0-9]+)[)]"/.exec(busy)
+
+  expect(Number(head?.[1])).toBeGreaterThan(450)
+  expect(Number(head?.[1])).toBeLessThan(650)
+  expect(Number(head?.[2])).toBeGreaterThan(700)
+  expect(Number(head?.[2])).toBeLessThan(880)
+
   // A subagent starting and finishing leaves the mountain at work.
   await $.turn.start({ text: 'side', turnId: 'sub-1', agentId: 'agent-1' })
   await $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 'sub-1', agentId: 'agent-1', reason: 'answer' })
   expect(await sceneNow($)).toContain('animation: arrive')
 
-  // The main turn ending settles it: the fire fades, then is gone.
+  // The main turn ending settles it: the fires fade, then are gone.
   await $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 'main-1', reason: 'answer' })
   await clock.advance(1_000)
 
@@ -101,9 +120,14 @@ test('the mountain works through a main turn and settles after it', async ($, on
 
   expect(settling).toContain('class="work" opacity="0"')
   expect(settling).toContain('animation: settle')
+  // Only the riders who had joined are left to wink out.
+  expect(settling.split('rider" opacity=').length - 1).toBe(4)
 
   await clock.advance(10_000)
-  expect(await sceneNow($)).not.toContain('class="work"')
+  const after = await sceneNow($)
+
+  expect(after).not.toContain('class="work"')
+  expect(after).not.toContain('rider')
 })
 
 test('the mist carries on from the clock, not from zero', async ($, on) => {
@@ -160,6 +184,7 @@ test('a failed call rolls a cloud past, and a stopped one does not', async ($, o
   const clock = mock.clock(on, { now: 9_000_000 })
 
   on('classic.PostToolUseFailure', () => ({}))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   const fail = (is_interrupt: boolean) =>
     $.classic.PostToolUseFailure({ tool_name: 'Bash', tool_input: {}, tool_use_id: 'f', error: 'exit 1', is_interrupt })
 
@@ -168,9 +193,19 @@ test('a failed call rolls a cloud past, and a stopped one does not', async ($, o
 
   await fail(false)
   expect(await sceneNow($)).toContain('class="roll"')
+  // No beacon is lit outside a turn, so none flares.
+  expect(await sceneNow($)).not.toContain('class="flare"')
 
   await clock.advance(20_000)
   expect(await sceneNow($)).not.toContain('class="roll"')
+
+  // In a turn the beacons are lit, and the nearest flares red for a moment.
+  await $.turn.start({ text: 'go', turnId: 'main-1' })
+  await clock.advance(5_000)
+  await fail(false)
+  expect(await sceneNow($)).toContain('class="flare"')
+  await clock.advance(6_000)
+  expect(await sceneNow($)).not.toContain('class="flare"')
 })
 
 test('cloud builds as the context fills, and a compaction clears the sky', async ($, on) => {
