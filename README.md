@@ -2,6 +2,8 @@
 
 A theme mod for Claude Code: a misty mountain dawn in light mode and a starlit indigo night in dark mode, drawn as an animated backdrop that follows the session.
 
+![The night backdrop over twenty seconds of a turn: the aurora rises, beacons light from peak to peak, two shooting stars fall and riders file onto the ridges](docs/ridgeline.gif)
+
 | Light mode | Dark mode |
 | --- | --- |
 | ![The backdrop at dawn while Claude works: beacons lit on the peaks and riders on the ridges](docs/day.png) | ![The backdrop at night while Claude works: aurora, beacons lit on the peaks and riders on the ridges](docs/night.png) |
