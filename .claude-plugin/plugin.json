@@ -1,1 +1,17 @@
-{ "name": "ridgeline", "version": "0.4.2", "description": "Ridgeline theme: misty mountain dawn in light mode, starlit night in dark. While Claude works, beacons light on the peaks and torchlit riders file along the ridges, tool calls send birds or shooting stars across the sky, and cloud builds as the context fills." }
+{
+  "name": "ridgeline",
+  "version": "0.4.2",
+  "description": "Ridgeline theme: misty mountain dawn in light mode, starlit night in dark. While Claude works, beacons light on the peaks and torchlit riders file along the ridges, tool calls send birds or shooting stars across the sky, and cloud builds as the context fills.",
+  "author": {
+    "name": "Carpe-Canem",
+    "url": "https://github.com/Carpe-Canem"
+  },
+  "homepage": "https://github.com/Carpe-Canem/claude-ridgeline",
+  "repository": "https://github.com/Carpe-Canem/claude-ridgeline",
+  "license": "MIT",
+  "keywords": [
+    "theme",
+    "backdrop",
+    "mountains"
+  ]
+}

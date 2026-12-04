@@ -1,5 +1,14 @@
 {
   "name": "claude-ridgeline",
-  "owner": { "name": "Carpe-Canem" },
-  "plugins": [{ "name": "ridgeline", "source": "./" }]
+  "description": "Ridgeline, an animated mountain theme for Claude Code.",
+  "owner": {
+    "name": "Carpe-Canem",
+    "url": "https://github.com/Carpe-Canem"
+  },
+  "plugins": [
+    {
+      "name": "ridgeline",
+      "source": "./"
+    }
+  ]
 }
